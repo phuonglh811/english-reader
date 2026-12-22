@@ -2538,7 +2538,7 @@ document.addEventListener('change', e => {
 
 // ---------------------------------------------------------------- v4: PWA, sync, own API key
 const SUPABASE_URL = 'https://figrwwhithnyhuyonjwz.supabase.co', SUPABASE_ANON_KEY = 'sb_publishable_gbsG45onbF7VJGTwPA0wlw_chjD6XVp';
-const BUILD_ID = '0a094785c4';
+const BUILD_ID = 'da3e283337';
 const SUPABASE_VER = '2.120.0';
 const ANTHROPIC_SDK_VER = '1.17.0';
 const SB_CDN = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@' + SUPABASE_VER + '/dist/umd/supabase.js';
@@ -2864,7 +2864,19 @@ async function syncAuth(kind) {
       SYNC.session = data.session; toast('Đã đăng nhập'); syncNow();
     }
     render();
-  } catch (e) { toast('Lỗi tài khoản: ' + ((e && e.message) || 'không thực hiện được')); }
+  } catch (e) { toast(authErrVi(e)); }
+}
+// Map Supabase auth errors to plain Vietnamese (code first, message as fallback)
+function authErrVi(e) {
+  const c = (e && e.code) || '', m = (e && e.message) || '';
+  if (c === 'invalid_credentials' || /invalid login/i.test(m)) return 'Sai email hoặc mật khẩu. Chưa có tài khoản thì bấm "Đăng ký" trước.';
+  if (c === 'email_not_confirmed' || /not confirmed/i.test(m)) return 'Email chưa xác nhận: mở hộp thư (xem cả Spam), bấm link xác nhận rồi đăng nhập lại.';
+  if (c === 'user_already_exists' || /already registered/i.test(m)) return 'Email này đã đăng ký, hãy bấm "Đăng nhập".';
+  if (/rate.?limit/i.test(c + ' ' + m)) return 'Máy chủ tạm hết lượt gửi email, hãy thử lại sau khoảng 1 giờ.';
+  if (c === 'weak_password' || /password/i.test(m) && /weak|short|least/i.test(m)) return 'Mật khẩu quá yếu, hãy dùng mật khẩu dài hơn.';
+  if (c === 'email_address_invalid' || /invalid.*email|email.*invalid/i.test(m)) return 'Email không hợp lệ, hãy kiểm tra lại.';
+  if (/fetch|network|failed to/i.test(m)) return 'Không kết nối được máy chủ, hãy kiểm tra mạng.';
+  return 'Lỗi tài khoản: ' + (m || 'không thực hiện được');
 }
 
 // ---- PWA: install prompt + service worker

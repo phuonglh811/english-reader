@@ -1,5 +1,5 @@
-// English Reader service worker (build da3e283337)
-const CACHE = 'er-da3e283337';
+// English Reader service worker (build 36ec4825ab)
+const CACHE = 'er-36ec4825ab';
 const PRECACHE = ['./', 'index.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon-180.png'];
 const abs = p => new URL(p, self.registration.scope).href;
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(PRECACHE.map(abs)))); });
@@ -12,7 +12,7 @@ self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  if (/(^|\.)supabase\.co$/.test(url.hostname) || url.hostname === 'api.anthropic.com') return;   // never cache API traffic
+  if (/(^|\.)supabase\.co$/.test(url.hostname) || url.hostname === 'api.anthropic.com' || ['generativelanguage.googleapis.com', 'openrouter.ai', 'api.groq.com'].includes(url.hostname)) return;   // never cache API traffic
   if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') {
     e.respondWith(caches.match(req).then(hit => {
       const net = fetch(req).then(r => put(req, r)).catch(() => hit);

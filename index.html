@@ -262,6 +262,9 @@ body.has-player { padding-bottom: calc(var(--nav-h) + 120px); }
 .gdots i { width: 10px; height: 10px; border-radius: 50%; background: var(--line); } .gdots i.seen { background: color-mix(in srgb, var(--primary) 45%, var(--line)); } .gdots i.cur { background: var(--primary); width: 22px; border-radius: 6px; }
 .gfoot { display: flex; gap: 8px; } .gfoot .btn { flex: 1; font-size: 17px; padding: 8px 6px; } .gfoot .btn:disabled { opacity: .45; }
 @media (prefers-reduced-motion: reduce) { .gsheet, .gsheet *, .gback { animation: none !important; transition: none !important; } }
+.free-item { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 8px; }
+.free-item a { color: var(--primary); }
+.free-ord { min-width: 44px; }
 </style>
 </head>
 <body>
@@ -619,7 +622,6 @@ async function sampleJson(prompt) {
     throw e;
   }
 }
-const claudeJson = prompt => ai.json(prompt);   // provider layer (v4): claude.ai sample -> own API key
 function claudeErr(e) { toast(e && e.plain ? e.message : 'Claude: ' + ((e && e.message) || 'không thực hiện được')); }
 
 async function dictLookup(word) {
@@ -646,7 +648,7 @@ async function dictLookup(word) {
 
 // ---------------------------------------------------------------- speech: Claude tts -> speechSynthesis -> help sheet
 const CLAUDE_VOICES = ['buttery', 'airy', 'glassy', 'rounded'];
-const ST = { engine: 'auto', claudeVoice: 'buttery', browserVoice: '', rate: 1, autoscroll: true, autoplay: false, newDay: null, economy: true, model: 'claude-opus-5-5', dictAuto: true, dictNext: false, dictSlow: 0.7, dictSeg: 'short', dictStrict: false, dictVocab: true };
+const ST = { engine: 'auto', claudeVoice: 'buttery', browserVoice: '', rate: 1, autoscroll: true, autoplay: false, newDay: null, economy: true, model: 'claude-opus-5-5', dictAuto: true, dictNext: false, dictSlow: 0.7, dictSeg: 'short', dictStrict: false, dictVocab: true, freeWord: true, freeTopic: true, freePage: false };
 const P = { active: false, playing: false, paused: false, pageId: null, sents: [], idx: 0, rate: 1, engine: null, token: 0, base: 0, guardUntil: 0 };
 let claudeTts = null, claudeOff = false, soundBtn = { drawn: false, on: true };
 const hasBrowserTts = () => 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
@@ -888,7 +890,7 @@ function renderSheet() {
   if (e.pos) h += '<span class="chip">' + esc(e.pos) + '</span>';
   h += '</div>';
   if (e.hasContext) {
-    if (sh.source === 'claude') h += '<div class="interp"><span class="chip solid">Claude giải thích — Diễn giải</span>' + entBlock(e) + '</div>';
+    if (sh.source === 'claude') h += '<div class="interp"><span class="chip solid">' + (sh.by || 'Claude') + ' giải thích — Diễn giải</span>' + entBlock(e) + '</div>' + (lastAi.word ? aiNote('word') : '');
     else h += entBlock(e);
   } else {
     h += sh.lite ? '<p><span class="chip">Từ cơ bản — chưa phân tích</span></p>' : '<p><span class="chip warn">Chưa có nghĩa theo ngữ cảnh</span></p>';
@@ -898,7 +900,7 @@ function renderSheet() {
       if (sh.dict.defs && sh.dict.defs.length) h += '<ul>' + sh.dict.defs.map(d => '<li>' + esc(d) + '</li>').join('') + '</ul>';
       h += '</div>';
     }
-    if (aiOn()) h += aiNote() + '<p><button class="btn" data-act="' + (sh.type === 'phrase' ? 'claude-phrase' : 'claude-word') + '"' + (sh.busy ? ' disabled' : '') + '>' + (sh.busy ? 'Đang hỏi Claude…' : (sh.type === 'phrase' ? 'Hỏi Claude nghĩa cụm này trong câu' : 'Hỏi Claude nghĩa trong câu này')) + '</button></p>';
+    if (aiOn('word')) h += aiNote('word') + '<p><button class="btn" data-act="' + (sh.type === 'phrase' ? 'claude-phrase' : 'claude-word') + '"' + (sh.busy ? ' disabled' : '') + '>' + (sh.busy ? 'Đang hỏi ' + aiName('word') + '…' : (sh.type === 'phrase' ? 'Hỏi ' + aiName('word') + ' nghĩa cụm này trong câu' : 'Hỏi ' + aiName('word') + ' nghĩa trong câu này')) + '</button></p>';
   }
   if (sh.type === 'word' && sh.phrase) h += '<div class="chips"><button class="chip" style="border:0;min-height:44px;cursor:pointer" data-act="open-phrase" data-a="' + sh.phrase.a + '" data-b="' + sh.phrase.b + '">Thuộc cụm: ' + esc(sh.phrase.text) + ' ›</button></div>';
   if (e.related && e.related.length) h += '<div class="sh-label">Từ liên quan</div><div class="chips">' + e.related.map(r => '<span class="chip">' + esc(r) + '</span>').join('') + '</div>';
@@ -963,12 +965,13 @@ async function sheetClaude() {
     : 'Cụm từ "' + e.text + '" trong câu: "' + e.sentence + '".\nTrả về JSON {"type","vi","explain","example_en","example_vi"} (type: idiom|phrasal_verb|expression) theo đúng ngữ cảnh câu trên; giải thích bằng tiếng Việt. Chỉ trả về JSON.';
   sh.busy = true; renderSheet();
   try {
-    const r = await claudeJson(prompt);
+    const r = await ai.json(prompt, 'word', o => typeof o.vi === 'string' && !!o.vi.trim());
     if (!r || typeof r !== 'object') throw { message: 'kết quả không hợp lệ' };
     if (S.sheet !== sh) return;
     if (sh.type === 'word') Object.assign(e, { lemma: r.lemma || e.lemma, pos: r.pos || '', ipa: r.ipa || e.ipa, vi: r.vi || '', context: r.context || '', example_en: r.example_en || '', example_vi: r.example_vi || '', related: Array.isArray(r.related) ? r.related.map(String) : [], hasContext: true });
     else { sh.typeLabel = PHRASE_LABEL[r.type] || ''; Object.assign(e, { vi: r.vi || '', context: r.explain || '', example_en: r.example_en || '', example_vi: r.example_vi || '', hasContext: true }); }
     sh.source = 'claude';
+    sh.by = lastAi.word && /^(Claude|khoá)/.test(lastAi.word.label) ? 'Claude' : 'AI';
   } catch (err) { claudeErr(err); }
   sh.busy = false;
   if (S.sheet === sh) renderSheet();
@@ -1050,7 +1053,7 @@ function panelHtml(p) {
     return '<div class="interp"><span class="chip">Diễn giải — không phải lời tác giả</span><p>Trang này chưa có bài phân tích.</p><div class="row">' +
       '<label class="row small" style="gap:8px"><input type="checkbox" data-set="economy"' + (ST.economy ? ' checked' : '') + ' style="width:22px;height:22px"> Phân tích tiết kiệm</label>' +
       '<button class="btn" data-act="copy-page-prompt">Sao chép prompt phân tích</button>' +
-      (aiOn() ? '<button class="btn primary" data-act="claude-analyze"' + (S.analyzing ? ' disabled' : '') + '>' + (S.analyzing ? 'Đang phân tích…' : 'Phân tích bằng Claude') + '</button>' : '') + '</div>' + (aiOn() ? aiNote() : '') + pasteBoxHtml(p) + '</div>';
+      (aiOn(pageKind(p)) ? '<button class="btn primary" data-act="claude-analyze"' + (S.analyzing ? ' disabled' : '') + '>' + (S.analyzing ? 'Đang phân tích…' : 'Phân tích bằng ' + aiName(pageKind(p))) + '</button>' : '') + '</div>' + (aiOn(pageKind(p)) ? aiNote(pageKind(p)) : '') + pasteBoxHtml(p) + '</div>';
   }
   const lab = '<span class="chip">Diễn giải — không phải lời tác giả</span>';
   if (panel === 'trans') return '<div class="interp">' + lab + '<h3>Dịch cả đoạn</h3><p>' + esc(les.translation_vi || 'Chưa có bản dịch.').replace(/\n/g, '<br>') + '</p></div>';
@@ -1110,9 +1113,9 @@ function renderReader() {
     '<button class="btn small" data-act="dict-open">✎ Chép chính tả</button>' +
     [['trans', 'Dịch cả đoạn'], ['gram', 'Ngữ pháp'], ['ideas', 'Ý tưởng tác giả'], ['quiz', 'Câu hỏi đọc hiểu']].map(x => '<button class="btn small ' + (S.panel === x[0] ? 'on' : '') + '" data-act="panel" data-p="' + x[0] + '" aria-pressed="' + (S.panel === x[0]) + '">' + x[1] + '</button>').join('') + '</div>';
   if (S.selMode) h += '<div class="hint">Chạm từ đầu rồi từ cuối của cụm. (Hoặc nhấn giữ một từ rồi kéo.)</div>';
-  h += '<div class="original">' + (p.origin ? '<span class="chip gen">Bài do Claude soạn</span><p class="gen-note" id="genNote">Văn bản luyện đọc do AI viết theo chủ đề — không phải trích từ sách.</p>' : '<span class="chip solid">Nguyên văn</span>') + '<div class="txt" id="txt">' + renderTextHtml(p) + '</div></div>';
+  h += '<div class="original">' + (p.origin ? '<span class="chip gen">Bài do ' + genWho(p.origin) + ' soạn</span><p class="gen-note" id="genNote">Văn bản luyện đọc do AI viết theo chủ đề — không phải trích từ sách.</p>' : '<span class="chip solid">Nguyên văn</span>') + '<div class="txt" id="txt">' + renderTextHtml(p) + '</div></div>';
   h += panelHtml(p);
-  if (S.gen && S.gen.offer && S.gen.offer.pageId === p.id && aiOn()) h += '<div class="card"><button class="btn primary" data-act="gen-next"' + (S.gen.busy ? ' disabled' : '') + '>Tạo trang tiếp theo (' + S.gen.offer.next + '/' + S.gen.params.pages + ')</button></div>';
+  if (S.gen && S.gen.offer && S.gen.offer.pageId === p.id && aiOn('topic')) h += '<div class="card"><button class="btn primary" data-act="gen-next"' + (S.gen.busy ? ' disabled' : '') + '>Tạo trang tiếp theo (' + S.gen.offer.next + '/' + S.gen.params.pages + ')</button></div>';
   if (allDone && idx === list.length - 1 && S.completed) h += '<div class="card"><h2>Chúc mừng!</h2><p>Bạn đã đọc xong toàn bộ sách này.</p></div>';
   h += '<div class="reader-nav"><button class="btn small" data-act="prev"' + (idx <= 0 ? ' disabled' : '') + '>‹ Trước</button>' +
     '<button class="btn primary grow" data-act="done">Đánh dấu đã xong &amp; sang trang tiếp</button>' +
@@ -1167,8 +1170,10 @@ async function analyzePage(p) {
   S.analyzing = true; if (S.tab === 'read') rerenderKeepScroll();
   let ok = false;
   try {
-    const r = await claudeJson(pagePrompt(p));
+    const kind = pageKind(p);
+    const r = await ai.json(pagePrompt(p), kind, o => !validateLesson(Array.isArray(o) ? o[0] : o, 0).length);
     attachLesson(p, r);
+    if (freeLinks(kind).length && lastAi[kind]) toast('Dùng: ' + lastAi[kind].label + lastAi[kind].note);
     ok = true;
   } catch (e) { claudeErr(e); }
   S.analyzing = false;
@@ -1180,10 +1185,14 @@ async function analyzeWithClaude() {
   rerenderKeepScroll();
 }
 // One page per click: first unanalyzed page after the last-read page of the book
-async function analyzeNext(bookId) {
-  const list = bookPages(bookId); if (!list.length) return;
+function nextToAnalyze(bookId) {
+  const list = bookPages(bookId);
   const st = D.meta.get('state'), at = Math.max(0, list.findIndex(x => st && x.id === st.lastPageId));
-  const p = list.slice(at).find(x => !x.lesson) || list.find(x => !x.lesson);
+  return list.slice(at).find(x => !x.lesson) || list.find(x => !x.lesson);
+}
+async function analyzeNext(bookId) {
+  if (!bookPages(bookId).length) return;
+  const p = nextToAnalyze(bookId);
   if (!p) { toast('Mọi trang trong sách này đã được phân tích'); return; }
   toast('Đang phân tích: ' + p.title);
   if (await analyzePage(p)) toast('Đã phân tích ' + p.title);
@@ -1278,7 +1287,7 @@ function renderLibrary() {
     const pages = bookPages(b.id), done = pages.filter(p => isDone(p.id)).length, open = S.openBooks.has(b.id);
     h += '<div class="card"><div class="row"><button class="btn small" data-act="toggle-book" data-id="' + esc(b.id) + '" aria-expanded="' + open + '">' + (open ? '▾' : '▸') + '</button><b style="flex:1;min-width:0">' + esc(b.title) + '</b>' +
       '<button class="btn small" data-act="rename" data-t="books" data-id="' + esc(b.id) + '">Đổi tên</button><button class="btn small danger" data-act="delete" data-t="books" data-id="' + esc(b.id) + '">Xóa</button></div>' +
-      (aiOn() ? '<div class="row" style="margin-top:6px"><button class="btn small" data-act="analyze-next" data-id="' + esc(b.id) + '"' + (S.analyzing ? ' disabled' : '') + '>Phân tích trang tiếp theo</button></div>' : '') +
+      (aiOn(pageKind(nextToAnalyze(b.id))) ? '<div class="row" style="margin-top:6px"><button class="btn small" data-act="analyze-next" data-id="' + esc(b.id) + '"' + (S.analyzing ? ' disabled' : '') + '>Phân tích trang tiếp theo</button></div>' : '') +
       '<div class="bar"><i style="width:' + (pages.length ? Math.round(done / pages.length * 100) : 0) + '%"></i></div><div class="small muted">' + done + '/' + pages.length + ' trang đã xong</div>';
     if (open) {
       for (const c of chaptersOf(b.id)) {
@@ -1286,7 +1295,7 @@ function renderLibrary() {
         const ps = pagesOfChapter(c.id);
         ps.forEach((p, i) => {
           h += '<div class="page-row"><span class="' + (isDone(p.id) ? 'chip ok' : 'chip') + '" aria-label="' + (isDone(p.id) ? 'Đã xong' : 'Chưa xong') + '">' + (isDone(p.id) ? '✓' : '○') + '</span>' +
-            '<button class="name" data-act="open-page" data-id="' + esc(p.id) + '">' + esc(p.title) + (p.origin ? ' <span class="chip gen" data-mark="generated">Claude soạn</span>' : '') + (p.lesson ? ' <span class="chip ok" data-mark="analyzed">đã phân tích (' + (p.lesson.mode === 'lite' ? 'tiết kiệm' : 'đầy đủ') + ')</span>' : ' <span class="muted small">(chưa phân tích)</span>') + '</button>' +
+            '<button class="name" data-act="open-page" data-id="' + esc(p.id) + '">' + esc(p.title) + (p.origin ? ' <span class="chip gen" data-mark="generated">' + genWho(p.origin) + ' soạn</span>' : '') + (p.lesson ? ' <span class="chip ok" data-mark="analyzed">đã phân tích (' + (p.lesson.mode === 'lite' ? 'tiết kiệm' : 'đầy đủ') + ')</span>' : ' <span class="muted small">(chưa phân tích)</span>') + '</button>' +
             '<button class="btn small" data-act="move" data-dir="-1" data-id="' + esc(p.id) + '" aria-label="Lên"' + (i === 0 ? ' disabled' : '') + '>↑</button>' +
             '<button class="btn small" data-act="move" data-dir="1" data-id="' + esc(p.id) + '" aria-label="Xuống"' + (i === ps.length - 1 ? ' disabled' : '') + '>↓</button>' +
             '<button class="btn small" data-act="dict-open-page" data-id="' + esc(p.id) + '">Chép</button>' + dictChip(p) +
@@ -2207,8 +2216,8 @@ function renderTopicTab() {
     '<label class="lbl" for="tBook">Lưu vào sách</label><input class="field" id="tBook" list="bookList" data-draft="tBook" placeholder="' + esc('Chủ đề: ' + (topic || '…')) + '" value="' + esc(drafts.tBook) + '">' +
     '<label class="lbl" for="tChapter">Chương</label><input class="field" id="tChapter" data-draft="tChapter" placeholder="' + esc(drafts.tGenre + ' · ' + drafts.tLevel) + '" value="' + esc(drafts.tChapter) + '">' +
     '<label class="row lbl" style="gap:8px"><input type="checkbox" data-set="economy"' + (ST.economy ? ' checked' : '') + ' style="width:22px;height:22px"> Phân tích tiết kiệm</label>' +
-    '<div class="row end">' + (aiOn() ? '<button class="btn primary" data-act="gen-start"' + (busy ? ' disabled' : '') + '>' + (busy ? 'Đang soạn bài…' : 'Tạo bài bằng Claude') + '</button>' : '') + '<button class="btn" data-act="topic-copy">Sao chép prompt tạo bài</button></div>' +
-    (aiOn() ? aiNote() : '') + topicPasteHtml() +
+    '<div class="row end">' + (aiOn('topic') ? '<button class="btn primary" data-act="gen-start"' + (busy ? ' disabled' : '') + '>' + (busy ? 'Đang soạn bài…' : 'Tạo bài bằng ' + aiName('topic')) + '</button>' : '') + '<button class="btn" data-act="topic-copy">Sao chép prompt tạo bài</button></div>' +
+    (aiOn('topic') ? aiNote('topic') : '') + topicPasteHtml() +
     '<p class="small muted" style="margin:8px 0 0">Cách dùng không cần Claude trong app: bấm "Sao chép prompt tạo bài", dán vào Claude, rồi quay lại Nhập › Nhập bài (JSON) để dán kết quả.</p></div>';
   return h;
 }
@@ -2220,8 +2229,8 @@ function updateGenMeta() {
 }
 function renderTopicPreview() {
   const g = S.gen, busy = g.busy || g.step === 'analyzing';
-  let h = '<h2>Xem trước bài do Claude soạn</h2><p class="muted small">' + esc(g.params.topic) + ' · ' + g.params.level + ' · ' + esc(g.params.genre) + ' — trang ' + g.pageNo + '/' + g.params.pages + '. Bạn có thể sửa tiêu đề và văn bản trước khi dùng.</p>' +
-    '<div class="card"><span class="chip gen">Bài do Claude soạn</span>' +
+  let h = '<h2>Xem trước bài do ' + genWho(g.cur) + ' soạn</h2><p class="muted small">' + esc(g.params.topic) + ' · ' + g.params.level + ' · ' + esc(g.params.genre) + ' — trang ' + g.pageNo + '/' + g.params.pages + '. Bạn có thể sửa tiêu đề và văn bản trước khi dùng.</p>' +
+    '<div class="card"><span class="chip gen">Bài do ' + genWho(g.cur) + ' soạn</span>' +
     '<label class="lbl" for="genTitle">Tiêu đề</label><input class="field" id="genTitle" data-gen="title" value="' + esc(g.cur.title) + '">' +
     '<label class="lbl" for="genText">Văn bản</label><textarea class="field" id="genText" data-gen="text" rows="10" style="font-family:Literata,Georgia,serif">' + esc(g.cur.text) + '</textarea>' +
     '<div class="small" id="genWc" style="margin-top:6px"></div>' +
@@ -2230,7 +2239,7 @@ function renderTopicPreview() {
   h += g.step === 'analyzing' ? '<div class="hint">Đang phân tích bài…</div>' : '';
   h += '<div class="row end"><button class="btn small" data-act="gen-cancel"' + (busy ? ' disabled' : '') + '>Hủy</button><button class="btn" data-act="gen-redo"' + (busy ? ' disabled' : '') + '>' + (g.busy ? 'Đang soạn lại…' : 'Tạo lại') + '</button>' +
     '<button class="btn" data-act="gen-save"' + (busy ? ' disabled' : '') + '>Lưu không phân tích</button>' +
-    (aiOn() ? '<button class="btn primary" data-act="gen-use"' + (busy ? ' disabled' : '') + '>Dùng bài này</button>' : '') + '</div>';
+    (aiOn('topic') ? '<button class="btn primary" data-act="gen-use"' + (busy ? ' disabled' : '') + '>Dùng bài này</button>' : '') + '</div>';
   return h;
 }
 function genErr(e) {
@@ -2256,10 +2265,11 @@ async function genText() {
   const g = S.gen; if (!g || g.busy) return;
   g.busy = true; render();
   try {
-    const r = await claudeJson(buildTopicPrompt(Object.assign({ mode: 'text', pageNo: g.pageNo, prevTitle: g.prev && g.prev.title, prevSummary: g.prev && g.prev.summary }, g.params)));
+    const r = await ai.json(buildTopicPrompt(Object.assign({ mode: 'text', pageNo: g.pageNo, prevTitle: g.prev && g.prev.title, prevSummary: g.prev && g.prev.summary }, g.params)), 'topic', o => { const x = Array.isArray(o) ? o[0] : o; return !!x && typeof x.text === 'string' && x.text.trim().length >= 20; });
     const o = Array.isArray(r) ? r[0] : r;
     if (!o || typeof o.text !== 'string' || o.text.trim().length < 20) throw { message: 'kết quả không có văn bản hợp lệ' };
     g.cur = { title: String(o.title || g.params.topic), text: o.text.trim(), summary_vi: String(o.summary_vi || ''), used: Array.isArray(o.target_words_used) ? o.target_words_used : [] };
+    g.cur.by = lastAi.topic && /^(Claude|khoá)/.test(lastAi.topic.label) ? 'Claude' : 'AI';
     g.step = 'preview';
   } catch (e) { genErr(e); }
   g.busy = false;
@@ -2273,10 +2283,10 @@ async function genAccept(analyze) {
   const text = g.cur.text.trim();
   if (!text) { toast('Văn bản đang trống'); return; }
   const P = g.params, book = findOrCreateBook(P.book), ch = findOrCreateChapter(book.id, P.chapter);
-  const origin = { type: 'generated', by: 'Claude', topic: P.topic, level: P.level, genre: P.genre, targetWords: P.targets, createdAt: Date.now() };
+  const origin = { type: 'generated', by: g.cur.by || 'Claude', topic: P.topic, level: P.level, genre: P.genre, targetWords: P.targets, createdAt: Date.now() };
   const pg = addPage(book, ch, g.cur.title.trim() || ('Trang ' + g.pageNo), text, null, origin);
   const ses = getSession(); ses.generated = (ses.generated || 0) + 1; put('meta', ses);
-  if (analyze && aiOn()) {
+  if (analyze && aiOn('topic')) {
     g.step = 'analyzing'; render();
     await analyzePage(pg);   // existing path: validator + source_text forced to the previewed text
   }
@@ -2320,7 +2330,7 @@ function settingsCard() {
     '<div class="row end"><button class="btn primary" data-act="tts-test">Nghe thử</button></div></div>' +
     '<div class="card"><b>Phân tích</b><label class="row lbl" style="gap:8px"><input type="checkbox" data-set="economy"' + (ST.economy ? ' checked' : '') + ' style="width:22px;height:22px"> Phân tích tiết kiệm</label>' +
     '<p class="small muted" style="margin:0">Chế độ tiết kiệm gửi/nhận ít chữ hơn nhiều so với đầy đủ: chỉ phân tích từ khó và cụm từ; từ cơ bản dùng từ điển.</p></div>' +
-    dictSettingsCard() + apiKeyCard() + syncCard() + installCard();
+    dictSettingsCard() + freeAiCard() + apiKeyCard() + syncCard() + installCard();
 }
 function storageLine() {
   return (memMode ? 'Lưu trữ: bộ nhớ tạm (không lưu được — hãy xuất sao lưu). ' : 'Lưu trữ: IndexedDB. ') +
@@ -2538,7 +2548,7 @@ document.addEventListener('change', e => {
 
 // ---------------------------------------------------------------- v4: PWA, sync, own API key
 const SUPABASE_URL = 'https://figrwwhithnyhuyonjwz.supabase.co', SUPABASE_ANON_KEY = 'sb_publishable_gbsG45onbF7VJGTwPA0wlw_chjD6XVp';
-const BUILD_ID = 'da3e283337';
+const BUILD_ID = '36ec4825ab';
 const SUPABASE_VER = '2.120.0';
 const ANTHROPIC_SDK_VER = '1.17.0';
 const SB_CDN = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@' + SUPABASE_VER + '/dist/umd/supabase.js';
@@ -2590,8 +2600,12 @@ function aiErrMessage(e, A) {
 const getApiKey = () => { try { return localStorage.getItem('er.apiKey') || ''; } catch (e) { return ''; } };
 const setApiKey = k => { try { if (k) localStorage.setItem('er.apiKey', k); else localStorage.removeItem('er.apiKey'); } catch (e) { /* ignore */ } };
 const provider = () => pickProvider({ sample: !!sample, hasKey: !!getApiKey(), mock: !!window.__ER_AI_MOCK__ });
-const aiOn = () => provider() !== null;
-function aiNote() {
+const aiOn = kind => provider() !== null || freeLinks(kind).length > 0;
+const aiName = kind => (freeLinks(kind).length ? 'AI' : 'Claude');
+function aiNote(kind) {
+  const free = freeLinks(kind), last = lastAi[kind];
+  if (last && (free.length || last.note)) return '<div class="ainote" data-ai="free">Dùng: ' + esc(last.label) + esc(last.note) + '</div>';
+  if (free.length) return '<div class="ainote" data-ai="free">Dùng: ' + esc(FREE_DEF[free[0]].name + (freeGet(free[0], 'model') ? ' · ' + freeGet(free[0], 'model') : '')) + '</div>';
   const p = provider();
   if (p === 'claude') return '<div class="ainote" data-ai="claude">Dùng: Claude trong claude.ai</div>';
   if (p === 'key') return '<div class="ainote" data-ai="key">Dùng: khoá API · ' + esc(MODEL_SHORT[ST.model] || ST.model) + '</div>';
@@ -2622,14 +2636,213 @@ async function keyJson(prompt) {
   const text = (msg.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
   try { return extractJson(text); } catch (e) { throw fail('Claude trả về nội dung không phải JSON'); }
 }
+// Router: callers pass a kind ('word' | 'topic' | 'page'); free providers first when the policy allows, Claude last.
 const ai = {
-  json(prompt) {
-    const p = provider();
-    if (p === 'claude') return sampleJson(prompt);
-    if (p === 'key') return keyJson(prompt);
-    return Promise.reject({ message: 'Claude chưa sẵn sàng' });
+  async json(prompt, kind, check) {
+    const failed = [];
+    for (const id of freeLinks(kind)) {
+      const r = await freeAsk(id, prompt, kind, check);
+      if (r.ok) {
+        lastAi[kind] = { label: FREE_DEF[id].name + ' · ' + r.model, note: failed.length ? ' (' + failed.join(', ') + ' → ' + FREE_DEF[id].name + ')' : '' };
+        return r.value;
+      }
+      failed.push(FREE_DEF[id].name + ' ' + r.reason);
+    }
+    const p = provider(), note = failed.length ? ' (' + failed.join(', ') + ' → Claude)' : '';
+    if (p) {
+      const value = await (p === 'claude' ? sampleJson(prompt) : keyJson(prompt));
+      lastAi[kind] = { label: p === 'claude' ? 'Claude trong claude.ai' : 'khoá API · ' + (MODEL_SHORT[ST.model] || ST.model), note };
+      return value;
+    }
+    if (failed.length) throw { plain: true, message: 'AI miễn phí không trả lời được (' + failed.join(', ') + '). Hãy sao chép prompt để hỏi thủ công.' };
+    throw { message: 'Claude chưa sẵn sàng' };
   }
 };
+
+// ---- v6: free AI first, Claude last (PWA only; keys stay in localStorage, never synced, exported, logged or sent in prompts)
+const FREE_DEF = {
+  gemini: { name: 'Gemini', link: 'https://aistudio.google.com/apikey', base: 'https://generativelanguage.googleapis.com/v1beta/models' },
+  openrouter: { name: 'OpenRouter', link: 'https://openrouter.ai/keys', base: 'https://openrouter.ai/api/v1' },
+  groq: { name: 'Groq', link: 'https://console.groq.com/keys', base: 'https://api.groq.com/openai/v1' }
+};
+const FREE_IDS = Object.keys(FREE_DEF);
+const FREE_TIMEOUT = { word: 30000, topic: 120000, page: 180000 };
+const FREE_BAD = new Set();      // providers with a rejected key (this session only)
+const FREE_WARNED = new Set();
+const FREE_UI = {};              // last "Thử" / list result per provider
+let lastAi = {};                 // kind -> { label, note } of the last answer
+const lsGet = k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
+const lsSet = (k, v) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) { /* ignore */ } };
+const freeGet = (id, f) => lsGet('er.free.' + id + '.' + f);
+const freeSet = (id, f, v) => lsSet('er.free.' + id + '.' + f, v);
+function freeOrder() {
+  const saved = lsGet('er.free.order').split(',').filter(x => FREE_IDS.includes(x));
+  return saved.concat(FREE_IDS.filter(x => !saved.includes(x)));
+}
+function freeModels(id) { try { return JSON.parse(freeGet(id, 'models')) || []; } catch (e) { return []; } }
+function freeModelPick(id, ids) {
+  let hit;
+  if (id === 'gemini') hit = ids.find(x => /flash/i.test(x) && !/lite|image|tts|live|embed|preview/i.test(x)) || ids.find(x => /flash/i.test(x));
+  else if (id === 'openrouter') hit = ids.find(x => /gemma|qwen|deepseek|llama/i.test(x));
+  else hit = ids.find(x => /gpt-oss|qwen|llama/i.test(x));
+  return hit || ids[0] || '';
+}
+// Daily request counter, keyed by the UTC date so it resets at UTC midnight
+function freeCount(rec, now, add) {
+  const d = new Date(now).toISOString().slice(0, 10);
+  return { d, n: (rec && rec.d === d ? rec.n : 0) + add };
+}
+function freeCountRead(id) { let rec = null; try { rec = JSON.parse(freeGet(id, 'count')); } catch (e) { /* ignore */ } return freeCount(rec, Date.now(), 0); }
+function freeBump(id) { const c = freeCountRead(id); c.n++; freeSet(id, 'count', JSON.stringify(c)); }
+const freeAllowed = kind => !window.claude && !!(kind === 'word' ? ST.freeWord : kind === 'topic' ? ST.freeTopic : kind === 'page' ? ST.freePage : false);
+function freeLinks(kind) {
+  if (!freeAllowed(kind)) return [];
+  return freeOrder().filter(id => freeGet(id, 'on') !== '0' && freeGet(id, 'key') && !FREE_BAD.has(id));
+}
+const pageKind = p => (p && p.origin ? 'topic' : 'page');   // generated text is not a book page
+const genWho = o => (o && o.by && o.by !== 'Claude' ? 'AI' : 'Claude');
+
+async function freeListModels(id) {
+  const key = freeGet(id, 'key'), D0 = FREE_DEF[id];
+  if (id !== 'openrouter' && !key) throw { message: 'Hãy lưu khoá trước' };
+  let url = D0.base + '/models', headers = {};
+  if (id === 'gemini') { url = D0.base + '?pageSize=1000'; headers = { 'x-goog-api-key': key }; }
+  else if (id === 'groq') headers = { Authorization: 'Bearer ' + key };
+  const res = await fetch(url, { headers, signal: AbortSignal.timeout(30000) });
+  if (!res.ok) throw { status: res.status, message: freeReason({ status: res.status }) };
+  const j = await res.json();
+  let ids;
+  if (id === 'gemini') ids = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent')).map(m => String(m.name).replace(/^models\//, ''));
+  else if (id === 'openrouter') ids = (j.data || []).filter(m => String(m.id).endsWith(':free') || (m.pricing && m.pricing.prompt === '0' && m.pricing.completion === '0')).map(m => m.id);
+  else ids = (j.data || []).map(m => m.id);
+  if (!ids.length) throw { message: 'Không có model nào' };
+  freeSet(id, 'models', JSON.stringify(ids));
+  if (!ids.includes(freeGet(id, 'model'))) freeSet(id, 'model', freeModelPick(id, ids));
+  return ids;
+}
+// One HTTP call. Resolves {status, text}; on an error status `text` holds the provider's message.
+async function freeFetch(id, model, prompt, ms, plain) {
+  const mock = window.__ER_FREE_MOCK__;
+  if (mock) {
+    let t;
+    const late = new Promise((res, rej) => { t = setTimeout(() => rej({ name: 'TimeoutError' }), ms); });
+    try { return await Promise.race([Promise.resolve().then(() => mock[id](prompt, model)), late]); }
+    finally { clearTimeout(t); }
+  }
+  const key = freeGet(id, 'key'), D0 = FREE_DEF[id], headers = { 'content-type': 'application/json' };
+  let url, body;
+  if (id === 'gemini') {
+    url = D0.base + '/' + encodeURIComponent(model) + ':generateContent'; headers['x-goog-api-key'] = key;
+    body = { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json' } };
+  } else {
+    url = D0.base + '/chat/completions'; headers.Authorization = 'Bearer ' + key;
+    body = { model, messages: [{ role: 'user', content: prompt }] };
+    if (id === 'openrouter') { headers['HTTP-Referer'] = location.origin; headers['X-Title'] = 'English Reader'; }
+    else if (!plain) body.response_format = { type: 'json_object' };
+  }
+  const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(ms) });
+  let j = null; try { j = await res.json(); } catch (e) { /* not JSON */ }
+  if (!res.ok) return { status: res.status, text: String((j && j.error && j.error.message) || '') };
+  if (id === 'gemini') {
+    const c = j && j.candidates && j.candidates[0];
+    if ((j && j.promptFeedback && j.promptFeedback.blockReason) || (c && c.finishReason === 'SAFETY')) return { status: 200, text: '', blocked: true };
+    return { status: 200, text: ((c && c.content && c.content.parts) || []).map(x => x.text || '').join('') };
+  }
+  return { status: 200, text: String((j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || '') };
+}
+function freeReason(r) {
+  if (r.status === 401 || r.status === 403) return 'khoá sai';
+  if (r.status === 429) return 'hết lượt';
+  if (r.status === 408) return 'quá lâu';
+  if (r.status >= 500) return 'lỗi máy chủ';
+  if (r.status !== 200) return 'lỗi ' + r.status;
+  return r.blocked ? 'bị chặn' : 'trả lời không dùng được';
+}
+// Ask one provider. Returns { ok, value } or { ok:false, reason }.
+async function freeAsk(id, prompt, kind, check) {
+  try {
+    let model = freeGet(id, 'model');
+    if (!model) model = window.__ER_FREE_MOCK__ ? 'mock-model' : freeModelPick(id, await freeListModels(id));
+    freeBump(id);
+    let r = await freeFetch(id, model, prompt, FREE_TIMEOUT[kind] || 30000);
+    if (id === 'groq' && r.status === 400 && /response_format/i.test(r.text || '')) r = await freeFetch(id, model, prompt, FREE_TIMEOUT[kind] || 30000, true);
+    if (id === 'gemini' && r.status === 400 && /api key/i.test(r.text || '')) r = { status: 401 };
+    if (r.status === 401 || r.status === 403) {
+      FREE_BAD.add(id);
+      toast('Khoá ' + FREE_DEF[id].name + ' sai — đã bỏ qua');
+      return { ok: false, reason: 'khoá sai' };
+    }
+    if (r.status !== 200 || !r.text) return { ok: false, reason: freeReason(r) };
+    let value;
+    try { value = extractJson(r.text); } catch (e) { return { ok: false, reason: 'trả lời không dùng được' }; }
+    if (!value || typeof value !== 'object' || (check && !check(value))) return { ok: false, reason: 'trả lời không dùng được' };
+    return { ok: true, value, model };
+  } catch (e) {
+    if (e && e.status === 401) { FREE_BAD.add(id); return { ok: false, reason: 'khoá sai' }; }
+    if (e && (e.name === 'TimeoutError' || e.name === 'AbortError')) return { ok: false, reason: 'quá lâu' };
+    if (e && e.name === 'TypeError' && id === 'groq' && !FREE_WARNED.has(id)) { FREE_WARNED.add(id); toast('Groq không cho gọi từ trình duyệt — đã bỏ qua'); }
+    return { ok: false, reason: (e && e.name === 'TypeError') ? 'lỗi mạng' : 'lỗi' };
+  }
+}
+
+// ---- settings card
+function freeAiCard() {
+  if (window.claude) return '';
+  const chk = (k, label) => '<label class="row lbl" style="gap:8px"><input type="checkbox" data-set="' + k + '"' + (ST[k] ? ' checked' : '') + ' style="width:22px;height:22px"> ' + label + '</label>';
+  const order = freeOrder();
+  return '<div class="card" id="freeCard"><b>AI miễn phí (dùng trước Claude)</b>' +
+    '<p class="small muted">Thử lần lượt theo thứ tự dưới đây; không được thì mới dùng Claude.</p>' +
+    '<p class="small muted">Miễn phí có giới hạn lượt/ngày; gói miễn phí có thể dùng nội dung để cải thiện AI của hãng.</p>' +
+    '<div class="lbl">AI miễn phí dùng cho</div>' + chk('freeWord', 'Tra từ/cụm') + chk('freeTopic', 'Tạo bài theo chủ đề') + chk('freePage', 'Phân tích cả trang sách') +
+    '<p class="small muted">Tra từ: chỉ gửi từ/cụm và câu chứa nó.</p>' +
+    order.map((id, i) => freeBlock(id, i, order.length)).join('') + '</div>';
+}
+function freeBlock(id, i, n) {
+  const D0 = FREE_DEF[id], has = !!freeGet(id, 'key'), models = freeModels(id), cur = freeGet(id, 'model'), ui = FREE_UI[id] || '';
+  const arrow = (d, label, sym, off) => '<button class="btn small free-ord" data-act="free-move" data-id="' + id + '" data-d="' + d + '" aria-label="' + label + ' ' + D0.name + '"' + (off ? ' disabled' : '') + '>' + sym + '</button>';
+  return '<div class="free-item" data-free="' + id + '"><div class="row" style="justify-content:space-between">' +
+    '<label class="row" style="gap:8px;min-height:44px"><input type="checkbox" data-free-on="' + id + '"' + (freeGet(id, 'on') !== '0' ? ' checked' : '') + ' style="width:22px;height:22px"> <b>' + (i + 1) + '. ' + D0.name + '</b></label>' +
+    '<span class="row" style="gap:6px">' + arrow(-1, 'Đưa lên', '↑', i === 0) + arrow(1, 'Đưa xuống', '↓', i === n - 1) + '</span></div>' +
+    '<label class="lbl" for="freeKey_' + id + '">Khoá ' + D0.name + ' · <a href="' + D0.link + '" target="_blank" rel="noopener">Lấy khoá</a></label>' +
+    '<input type="password" class="field" id="freeKey_' + id + '" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="' + (has ? 'Đã lưu khoá trên thiết bị này' : 'Dán khoá vào đây') + '">' +
+    '<div class="row" style="margin-top:8px"><button class="btn small" data-act="free-save" data-id="' + id + '" aria-label="Lưu khoá ' + D0.name + '">Lưu khoá</button><button class="btn small" data-act="free-clear" data-id="' + id + '" aria-label="Xoá khoá ' + D0.name + '"' + (has ? '' : ' disabled') + '>Xoá khoá</button></div>' +
+    '<label class="lbl" for="freeModel_' + id + '">Model</label><select class="field" id="freeModel_' + id + '" data-free-model="' + id + '"' + (models.length ? '' : ' disabled') + '>' +
+    (models.length ? models.map(m => '<option value="' + esc(m) + '"' + (m === cur ? ' selected' : '') + '>' + esc(m) + '</option>').join('') : '<option>Chưa tải danh sách</option>') + '</select>' +
+    '<div class="row" style="margin-top:8px"><button class="btn small" data-act="free-list" data-id="' + id + '">Tải danh sách model</button><button class="btn small" data-act="free-test" data-id="' + id + '">Thử</button>' +
+    '<span class="small muted free-count">Hôm nay: ' + freeCountRead(id).n + ' lượt</span></div>' +
+    '<p class="small free-status" role="status">' + esc(ui) + '</p></div>';
+}
+async function freeAction(act, id, d) {
+  if (act === 'free-move') {
+    const o = freeOrder(), i = o.indexOf(id), j = i + d;
+    if (j >= 0 && j < o.length) { [o[i], o[j]] = [o[j], o[i]]; lsSet('er.free.order', o.join(',')); }
+  } else if (act === 'free-save') {
+    const v = (($('#freeKey_' + id) || {}).value || '').trim();
+    if (!v) { toast('Hãy nhập khoá'); return; }
+    freeSet(id, 'key', v); FREE_BAD.delete(id); FREE_UI[id] = ''; toast('Đã lưu khoá trên thiết bị này');
+  } else if (act === 'free-clear') {
+    freeSet(id, 'key', ''); FREE_BAD.delete(id); FREE_UI[id] = ''; toast('Đã xoá khoá');
+  } else if (act === 'free-list') {
+    FREE_UI[id] = 'Đang tải…'; keepY(renderMain);
+    try { const ids = await freeListModels(id); FREE_UI[id] = '✓ ' + ids.length + ' model'; }
+    catch (e) { FREE_UI[id] = 'Không tải được: ' + (e && e.name === 'TypeError' ? 'lỗi mạng' : ((e && e.message) || 'lỗi')); }
+  } else if (act === 'free-test') {
+    if (!freeGet(id, 'key')) { toast('Hãy lưu khoá trước'); return; }
+    FREE_BAD.delete(id); FREE_UI[id] = 'Đang thử…'; keepY(renderMain);
+    const t0 = Date.now(), r = await freeAsk(id, 'Return only this JSON: {"ok":true}', 'word');
+    FREE_UI[id] = r.ok ? '✓ Chạy được (' + (Date.now() - t0) + ' ms)' : 'Không được: ' + r.reason;
+  }
+  if (S.tab === 'backup') keepY(renderMain);
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-act^="free-"]'); if (!b || b.disabled) return;
+  freeAction(b.dataset.act, b.dataset.id, +b.dataset.d);
+});
+document.addEventListener('change', e => {
+  const t = e.target; if (!t.dataset) return;
+  if (t.dataset.freeOn) freeSet(t.dataset.freeOn, 'on', t.checked ? '' : '0');
+  else if (t.dataset.freeModel) freeSet(t.dataset.freeModel, 'model', t.value);
+});
 
 // ---- copy-prompt round trip (T)
 function pasteBoxHtml(p) {
@@ -2906,7 +3119,7 @@ function registerSW() {
   } catch (e) { /* ignore */ }
 }
 
-Object.assign(window.__ER_TEST__, { lwwDecide, dirtyClearable, extractJson, pickProvider, aiErrMessage, remoteMs, syncNow: () => syncNow(), getBooks: () => all('books').map(b => b.title), getSyncState: () => ({ dirty: D.sync.size, status: SYNC.status, signedIn: !!SYNC.session }), getProvider: provider });
+Object.assign(window.__ER_TEST__, { setSetting: (k, v) => { ST[k] = v; }, aiJson: (p, k) => ai.json(p, k), freeLinks, freeModelPick, freeCount, freeOrder, freeBad: () => [...FREE_BAD], resetFree: () => { FREE_BAD.clear(); lastAi = {}; }, lastAi: k => lastAi[k], lwwDecide, dirtyClearable, extractJson, pickProvider, aiErrMessage, remoteMs, syncNow: () => syncNow(), getBooks: () => all('books').map(b => b.title), getSyncState: () => ({ dirty: D.sync.size, status: SYNC.status, signedIn: !!SYNC.session }), getProvider: provider });
 
 // ---------------------------------------------------------------- v5: dictation (Chép chính tả)
 const DICT_STOP = new Set('a an the and or but if so of to in on at by for with from as is are was were be been am it its this that these those i you he she we they me him her us them my your his our their not no do does did have has had will would can could should may might must just than then there here what which who whom when where while because about into over after before up down out off very also too'.split(' '));

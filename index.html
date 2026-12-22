@@ -494,6 +494,16 @@ function validateLesson(o, idx) {
   return errs;
 }
 
+// Text-only JSON (e.g. a ChatGPT-written lesson with just a title and text): accept it as a plain page.
+// Returns a lesson-like item without tokens, or null when no usable text field is found.
+function textOnlyItem(o) {
+  if (!o || typeof o !== 'object' || Array.isArray(o) || Array.isArray(o.tokens)) return null;
+  const pick = ['source_text', 'text', 'content', 'passage', 'story', 'body', 'article', 'reading'].map(k => o[k]).find(v => typeof v === 'string' && v.trim().length >= 20);
+  if (!pick) return null;
+  const generated = o.origin || o.summary_vi || o.target_words_used || o.level || o.topic;
+  return { book: o.book, chapter: o.chapter, page: o.page || o.title, source_text: pick.replace(/\r\n/g, '\n').trim(), _textOnly: true,
+    origin: o.origin || (generated ? { by: 'AI', topic: o.topic || o.title || '', level: o.level || '' } : null) };
+}
 function findOrCreateBook(title, extra) {
   let b = all('books').find(x => lc(x.title) === lc(title));
   if (!b) { b = Object.assign({ id: uid(), title, createdAt: Date.now() }, extra || {}); put('books', b); }
@@ -1381,16 +1391,17 @@ const promptFromDrafts = () => buildPrompt(drafts.prBook || '{Sách}', drafts.pr
 function jsonPreviewHtml() {
   const j = S.jsonPreview; if (!j) return '';
   if (j.errors.length) return '<div class="hint" style="margin-top:12px"><b>Có lỗi:</b><ul>' + j.errors.map(e => '<li>' + esc(e) + '</li>').join('') + '</ul></div>';
-  return '<div class="hint" style="margin-top:12px">Sẵn sàng nhập <b>' + j.items.length + '</b> bài.</div><div class="row end"><button class="btn primary" data-act="json-save">Lưu ' + j.items.length + ' bài</button></div>';
+  const nText = j.items.filter(o => o._textOnly).length;
+  return '<div class="hint" style="margin-top:12px">Sẵn sàng nhập <b>' + j.items.length + '</b> bài.' + (nText ? ' ' + nText + ' bài chỉ có văn bản (chưa phân tích): sau khi lưu, mở trang và bấm <b>Phân tích</b> để có phiên âm, nghĩa, câu hỏi.' : '') + '</div><div class="row end"><button class="btn primary" data-act="json-save">Lưu ' + j.items.length + ' bài</button></div>';
 }
 function jsonCheck() {
   const raw = drafts.json.trim();
   if (!raw) { S.jsonPreview = { errors: ['Chưa có nội dung JSON.'], items: [] }; return; }
   let data;
   try { data = JSON.parse(raw); }
-  catch (e) { S.jsonPreview = { errors: ['JSON không hợp lệ: ' + e.message], items: [] }; return; }
-  const items = Array.isArray(data) ? data : [data];
-  const errors = items.flatMap((o, i) => validateLesson(o, i));
+  catch (e) { try { data = extractJson(raw); } catch (e2) { S.jsonPreview = { errors: ['JSON không hợp lệ: ' + e.message], items: [] }; return; } }
+  const items = (Array.isArray(data) ? data : [data]).map(o => (validateLesson(o, 0).length && textOnlyItem(o)) || o);
+  const errors = items.flatMap((o, i) => o && o._textOnly ? [] : validateLesson(o, i));
   if (!items.length) errors.push('Mảng JSON đang rỗng.');
   S.jsonPreview = { errors, items: errors.length ? [] : items };
 }
@@ -1401,7 +1412,7 @@ function jsonSave() {
     const book = findOrCreateBook(String(o.book || 'Bài nhập').trim() || 'Bài nhập');
     const ch = findOrCreateChapter(book.id, String(o.chapter || 'Chương 1').trim() || 'Chương 1');
     const title = String(o.page || '').trim() || 'Trang ' + (pagesOfChapter(ch.id).length + 1);
-    const p = addPage(book, ch, title, o.source_text, normLesson(o), normOrigin(o.origin));
+    const p = addPage(book, ch, title, o.source_text, o._textOnly ? null : normLesson(o), normOrigin(o.origin));
     first = first || p; n++;
     S.openBooks.add(book.id);
   }
@@ -2548,7 +2559,7 @@ document.addEventListener('change', e => {
 
 // ---------------------------------------------------------------- v4: PWA, sync, own API key
 const SUPABASE_URL = 'https://figrwwhithnyhuyonjwz.supabase.co', SUPABASE_ANON_KEY = 'sb_publishable_gbsG45onbF7VJGTwPA0wlw_chjD6XVp';
-const BUILD_ID = '7b1ce0738d';
+const BUILD_ID = '54689d0d9b';
 const SUPABASE_VER = '2.120.0';
 const ANTHROPIC_SDK_VER = '1.17.0';
 const SB_CDN = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@' + SUPABASE_VER + '/dist/umd/supabase.js';
@@ -2867,14 +2878,15 @@ function topicPasteHtml() {
 }
 function topicPasteAttach() {
   try {
-    const o = extractJson(drafts.tPaste), l = Array.isArray(o) ? o[0] : o;
-    const errs = validateLesson(l, 0); if (errs.length) throw { message: errs[0] };
+    const o = extractJson(drafts.tPaste), l0 = Array.isArray(o) ? o[0] : o;
+    const errs = validateLesson(l0, 0), l = errs.length ? textOnlyItem(l0) : l0;
+    if (!l) throw { message: errs[0] };
     const P = genParamsFromDrafts();
     const book = findOrCreateBook(P.book), ch = findOrCreateChapter(book.id, P.chapter);
     const origin = { type: 'generated', by: 'Claude', topic: P.topic, level: P.level, genre: P.genre, targetWords: P.targets, createdAt: Date.now() };
-    const pg = addPage(book, ch, String(l.page || '').trim() || 'Trang ' + (pagesOfChapter(ch.id).length + 1), l.source_text, normLesson(l), origin);
+    const pg = addPage(book, ch, String(l.page || '').trim() || 'Trang ' + (pagesOfChapter(ch.id).length + 1), l.source_text, l._textOnly ? null : normLesson(l), origin);
     drafts.tPaste = ''; S.topicPaste = false; S.openBooks.add(book.id);
-    S.tab = 'read'; setPage(pg.id); toast('Đã tạo trang "' + pg.title + '"');
+    S.tab = 'read'; setPage(pg.id); toast(l._textOnly ? 'Đã tạo trang "' + pg.title + '" (chỉ có văn bản, bấm Phân tích để có nghĩa và câu hỏi)' : 'Đã tạo trang "' + pg.title + '"');
   } catch (e) { toast('Không tạo được: ' + ((e && e.message) || 'JSON không hợp lệ')); }
 }
 

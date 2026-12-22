@@ -85,7 +85,7 @@ button.dw { cursor: pointer; }
 .dict-legend { margin: 8px 0 0; }
 .grades [data-sug] { outline: 2px solid var(--primary); outline-offset: 1px; }
 .ainote { font-size: .78rem; color: var(--muted); margin: 2px 0 8px; }
-.toast .tbtn { margin-left: 10px; border: 1px solid currentColor; background: none; color: inherit; border-radius: 8px; min-height: 32px; padding: 0 10px; }
+.toast .tbtn { pointer-events: auto; cursor: pointer; margin-left: 10px; border: 1px solid currentColor; background: none; color: inherit; border-radius: 8px; min-height: 32px; padding: 0 10px; }
 .top .crumb { color: var(--muted); font-size: .88rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .warnbar { position: fixed; top: var(--top-h); left: 0; right: 0; z-index: 19; background: var(--warn-bg); color: var(--ink); padding: 6px 14px; font-size: .9rem; text-align: center; border-bottom: 1px solid var(--line); }
 .nav { position: fixed; bottom: 0; left: 0; right: 0; height: var(--nav-h); z-index: 20; background: var(--bg); border-top: 1px solid var(--line); display: flex; }
@@ -2415,7 +2415,7 @@ document.addEventListener('click', async e => {
     case 'sync-signout': try { await SYNC.client.auth.signOut(); } catch (e) { /* ignore */ } SYNC.session = null; setSync('ok'); render(); break;
     case 'sync-now': syncNow(); break;
     case 'sync-chip': if (SYNC.status === 'err' && SYNC.err) toast('Lỗi đồng bộ: ' + SYNC.err); go('backup'); break;
-    case 'sw-update': swUpdating = true; if (swWaiting) swWaiting.postMessage('SKIP_WAITING'); else location.reload(); break;
+    case 'sw-update': swUpdating = true; $('#toast').hidden = true; if (swWaiting) { swWaiting.postMessage('SKIP_WAITING'); setTimeout(() => location.reload(), 3000); } else location.reload(); break; // reload anyway if controllerchange never fires
     case 'tts-test': say('This is how your English Reader sounds.', 1); break;
     case 'analyze-next': analyzeNext(d.id); break;
     case 'goto-topic': S.tab = 'imp'; S.impTab = 'topic'; render(); window.scrollTo(0, 0); break;
@@ -2548,7 +2548,7 @@ document.addEventListener('change', e => {
 
 // ---------------------------------------------------------------- v4: PWA, sync, own API key
 const SUPABASE_URL = 'https://figrwwhithnyhuyonjwz.supabase.co', SUPABASE_ANON_KEY = 'sb_publishable_gbsG45onbF7VJGTwPA0wlw_chjD6XVp';
-const BUILD_ID = '6861f85e4b';
+const BUILD_ID = '7b1ce0738d';
 const SUPABASE_VER = '2.120.0';
 const ANTHROPIC_SDK_VER = '1.17.0';
 const SB_CDN = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@' + SUPABASE_VER + '/dist/umd/supabase.js';
@@ -3108,7 +3108,7 @@ function registerSW() {
     if (window.claude || !('serviceWorker' in navigator)) return;
     if (!(location.protocol === 'https:' || location.hostname === 'localhost')) return;
     navigator.serviceWorker.register('sw.js').then(reg => {
-      const offer = w => { swWaiting = w; toastAction('Có bản mới', 'Có bản mới — Tải lại', 'sw-update'); };
+      const offer = w => { swWaiting = w; toastAction('Có bản mới', 'Tải lại', 'sw-update'); };
       if (reg.waiting && navigator.serviceWorker.controller) offer(reg.waiting);
       reg.addEventListener('updatefound', () => {
         const nw = reg.installing;

@@ -1,5 +1,5 @@
-// English Reader service worker (build a54bb77fdd)
-const CACHE = 'er-a54bb77fdd';
+// English Reader service worker (build b6ddbcdbd6)
+const CACHE = 'er-b6ddbcdbd6';
 const PRECACHE = ['./', 'index.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon-180.png'];
 const abs = p => new URL(p, self.registration.scope).href;
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(PRECACHE.map(abs)))); });

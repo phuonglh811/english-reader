@@ -2593,7 +2593,7 @@ document.addEventListener('change', e => {
 
 // ---------------------------------------------------------------- v4: PWA, sync, own API key
 const SUPABASE_URL = 'https://figrwwhithnyhuyonjwz.supabase.co', SUPABASE_ANON_KEY = 'sb_publishable_gbsG45onbF7VJGTwPA0wlw_chjD6XVp';
-const BUILD_ID = 'a54bb77fdd';
+const BUILD_ID = 'b6ddbcdbd6';
 const SUPABASE_VER = '2.120.0';
 const ANTHROPIC_SDK_VER = '1.17.0';
 const SB_CDN = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@' + SUPABASE_VER + '/dist/umd/supabase.js';
@@ -2747,7 +2747,7 @@ const FREE_DEF = {
   groq: { name: 'Groq', link: 'https://console.groq.com/keys', base: 'https://api.groq.com/openai/v1' }
 };
 const FREE_IDS = Object.keys(FREE_DEF);
-const FREE_TIMEOUT = { word: 30000, topic: 120000, page: 180000 };
+const FREE_TIMEOUT = { word: 45000, topic: 120000, page: 180000 };
 const FREE_BAD = new Set();      // providers with a rejected key (this session only)
 const FREE_WARNED = new Set();
 const FREE_UI = {};              // last "Thử" / list result per provider
@@ -2761,12 +2761,13 @@ function freeOrder() {
   return saved.concat(FREE_IDS.filter(x => !saved.includes(x)));
 }
 function freeModels(id) { try { return JSON.parse(freeGet(id, 'models')) || []; } catch (e) { return []; } }
+const FREE_NONCHAT = /guard|whisper|tts|playai|orpheus|embed|image|audio|transcri|moderation/i;
 function freeModelPick(id, ids) {
   let hit;
   if (id === 'gemini') hit = ids.find(x => /flash/i.test(x) && !/lite|image|tts|live|embed|preview/i.test(x)) || ids.find(x => /flash/i.test(x));
   else if (id === 'openrouter') hit = ids.find(x => /gemma|qwen|deepseek|llama/i.test(x));
-  else hit = ids.find(x => /gpt-oss|qwen|llama/i.test(x));
-  return hit || ids[0] || '';
+  else hit = ids.find(x => /gpt-oss|qwen|llama/i.test(x) && !FREE_NONCHAT.test(x));
+  return hit || ids.find(x => !FREE_NONCHAT.test(x)) || ids[0] || '';
 }
 // Daily request counter, keyed by the UTC date so it resets at UTC midnight
 function freeCount(rec, now, add) {
@@ -2815,11 +2816,12 @@ async function freeFetch(id, model, prompt, ms, plain) {
   if (id === 'gemini') {
     url = D0.base + '/' + encodeURIComponent(model) + ':generateContent'; headers['x-goog-api-key'] = key;
     body = { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json' } };
+    if (plain === 'fast') body.generationConfig.thinkingConfig = { thinkingBudget: 0 };
   } else {
     url = D0.base + '/chat/completions'; headers.Authorization = 'Bearer ' + key;
     body = { model, messages: [{ role: 'user', content: prompt }] };
     if (id === 'openrouter') { headers['HTTP-Referer'] = location.origin; headers['X-Title'] = 'English Reader'; }
-    else if (!plain) body.response_format = { type: 'json_object' };
+    else if (plain !== true) body.response_format = { type: 'json_object' };
   }
   const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(ms) });
   let j = null; try { j = await res.json(); } catch (e) { /* not JSON */ }
@@ -2844,16 +2846,27 @@ async function freeAsk(id, prompt, kind, check) {
   try {
     let model = freeGet(id, 'model');
     if (!model) model = window.__ER_FREE_MOCK__ ? 'mock-model' : freeModelPick(id, await freeListModels(id));
+    if (FREE_NONCHAT.test(model)) { const alt = freeModelPick(id, freeModels(id)); if (alt) { model = alt; freeSet(id, 'model', alt); } }
+    const ms = FREE_TIMEOUT[kind] || 30000;
     freeBump(id);
-    let r = await freeFetch(id, model, prompt, FREE_TIMEOUT[kind] || 30000);
-    if (id === 'groq' && r.status === 400 && /response_format/i.test(r.text || '')) r = await freeFetch(id, model, prompt, FREE_TIMEOUT[kind] || 30000, true);
+    let r = await freeFetch(id, model, prompt, ms, id === 'gemini' && kind === 'word' ? 'fast' : false);
+    if (id === 'gemini' && r.status === 400 && /thinking/i.test(r.text || '')) r = await freeFetch(id, model, prompt, ms, false);
+    if (id === 'groq' && r.status === 400 && /response_format|json/i.test(r.text || '')) r = await freeFetch(id, model, prompt, ms, true);
+    // Busy or unusable model: try up to 2 other models of the same provider (not when the whole account is out of quota)
+    if (id !== 'gemini' && [400, 404, 429, 502, 503].includes(r.status) && !/per.?day|daily|quota|credits/i.test(r.text || '')) {
+      for (const m of freeModels(id).filter(x => x !== model && !FREE_NONCHAT.test(x)).slice(0, 2)) {
+        freeBump(id);
+        const r2 = await freeFetch(id, m, prompt, ms, false);
+        if (r2.status === 200 && r2.text) { r = r2; model = m; break; }
+      }
+    }
     if (id === 'gemini' && r.status === 400 && /api key/i.test(r.text || '')) r = { status: 401 };
     if (r.status === 401 || r.status === 403) {
       FREE_BAD.add(id);
       toast('Khoá ' + FREE_DEF[id].name + ' sai — đã bỏ qua');
       return { ok: false, reason: 'khoá sai' };
     }
-    if (r.status !== 200 || !r.text) return { ok: false, reason: freeReason(r) };
+    if (r.status !== 200 || !r.text) return { ok: false, reason: freeReason(r) + (r.status !== 200 && r.text ? ' — ' + String(r.text).slice(0, 80) : '') };
     let value;
     try { value = extractJson(r.text); } catch (e) { return { ok: false, reason: 'trả lời không dùng được' }; }
     if (!value || typeof value !== 'object' || (check && !check(value))) return { ok: false, reason: 'trả lời không dùng được' };
